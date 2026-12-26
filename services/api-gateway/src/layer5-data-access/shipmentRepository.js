@@ -1,8 +1,9 @@
 /**
  * Katman 5: Veri Erişim Katmanı (Data Access Layer)
- * Shipment (Gönderi Teklifi) CRUD işlemleri için SQLite Repository.
+ * Vektor Freight Gönderi CRUD & Durum Güncelleme Repository.
  */
 
+const config = require('../layer6-infrastructure/config');
 const { getDb, saveDatabase } = require('./database');
 
 function mapRow(row) {
@@ -13,30 +14,43 @@ function mapRow(row) {
     details = null;
   }
 
+  const originInfo = config.originHubs[row.origin_hub] || { code: row.origin_hub, city: row.origin_hub, lat: 41.0, lon: 29.0 };
+  const destInfo = config.destinationHubs[row.destination_hub] || { code: row.destination_hub, city: row.destination_hub, country: '', lat: 52.0, lon: 13.0 };
+
   return {
     id: row.id,
+    trackingCode: row.tracking_code,
     correlationId: row.correlation_id,
-    originCity: row.origin_city,
-    destinationCountry: row.destination_country,
-    destinationCity: row.destination_city,
-    category: row.category,
-    declaredValueUsd: row.declared_value_usd,
+    shipperName: row.shipper_name,
+    consigneeName: row.consignee_name,
+    originHub: row.origin_hub,
+    originCity: originInfo.city,
+    originCoords: { lat: originInfo.lat, lon: originInfo.lon },
+    destinationHub: row.destination_hub,
+    destinationCity: destInfo.city,
+    destinationCountry: destInfo.country,
+    destinationCountryCode: destInfo.countryCode,
+    destinationCoords: { lat: destInfo.lat, lon: destInfo.lon },
+    hsCode: row.hs_code,
+    incoterm: row.incoterm,
+    serviceTier: row.service_tier,
+    serviceName: row.service_name,
+    carrierCode: row.carrier_code,
+    pieceCount: row.piece_count,
     weightKg: row.weight_kg,
-    dimensionsCm: {
-      length: row.length_cm,
-      width: row.width_cm,
-      height: row.height_cm
-    },
-    shippingType: row.shipping_type,
-    volumetricWeightDesi: row.volumetric_weight_desi,
-    shippingCostUsd: row.shipping_cost_usd,
+    chargeableWeightKg: row.chargeable_weight_kg,
+    declaredValueUsd: row.declared_value_usd,
+    freightCostUsd: row.freight_cost_usd,
+    fuelSurchargeUsd: row.fuel_surcharge_usd,
+    insuranceUsd: row.insurance_usd,
     customsTaxUsd: row.customs_tax_usd,
     totalUsd: row.total_usd,
     totalTry: row.total_try,
     usdTryRate: row.usd_try_rate,
+    transitWindow: row.transit_window,
+    status: row.status,
     clearanceStatus: row.clearance_status,
     delayRiskLevel: row.delay_risk_level,
-    estimatedDays: row.estimated_days,
     createdAt: row.created_at,
     details
   };
@@ -46,62 +60,84 @@ async function createShipment(record) {
   const db = await getDb();
   const stmt = db.prepare(`
     INSERT INTO shipments (
-      id, correlation_id, origin_city, destination_country, destination_city,
-      category, declared_value_usd, weight_kg, length_cm, width_cm, height_cm,
-      shipping_type, volumetric_weight_desi, shipping_cost_usd, customs_tax_usd,
-      total_usd, total_try, usd_try_rate, clearance_status, delay_risk_level,
-      estimated_days, payload_json, created_at
+      id, tracking_code, correlation_id, shipper_name, consignee_name,
+      origin_hub, destination_hub, hs_code, incoterm, service_tier,
+      service_name, carrier_code, piece_count, weight_kg, chargeable_weight_kg,
+      declared_value_usd, freight_cost_usd, fuel_surcharge_usd, insurance_usd,
+      customs_tax_usd, total_usd, total_try, usd_try_rate, transit_window,
+      status, clearance_status, delay_risk_level, payload_json, created_at
     ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     )
   `);
 
   stmt.run([
-    record.id,
+    record.trackingCode,
+    record.trackingCode,
     record.correlationId,
-    record.originCity,
-    record.destinationCountry,
-    record.destinationCity,
-    record.category,
-    record.declaredValueUsd,
+    record.shipperName,
+    record.consigneeName,
+    record.originHub,
+    record.destinationHub,
+    record.hsCode,
+    record.incoterm,
+    record.serviceTier,
+    record.serviceName,
+    record.carrierCode,
+    record.pieceCount,
     record.weightKg,
-    record.lengthCm,
-    record.widthCm,
-    record.heightCm,
-    record.shippingType,
-    record.volumetricWeightDesi,
-    record.shippingCostUsd,
+    record.chargeableWeightKg,
+    record.declaredValueUsd,
+    record.freightCostUsd,
+    record.fuelSurchargeUsd,
+    record.insuranceUsd,
     record.customsTaxUsd,
     record.totalUsd,
     record.totalTry,
     record.usdTryRate,
+    record.transitWindow,
+    record.status || 'Hazırlanıyor',
     record.clearanceStatus,
     record.delayRiskLevel,
-    record.estimatedDays,
-    JSON.stringify(record.details),
+    JSON.stringify(record.details || {}),
     record.createdAt
   ]);
   stmt.free();
 
   saveDatabase();
-  return findById(record.id);
+  return findById(record.trackingCode);
 }
 
-async function findAll() {
+async function findAll({ status, search } = {}) {
   const db = await getDb();
   const stmt = db.prepare('SELECT * FROM shipments ORDER BY created_at DESC');
-  const rows = [];
+  let rows = [];
   while (stmt.step()) {
     rows.push(mapRow(stmt.getAsObject()));
   }
   stmt.free();
+
+  if (status && status !== 'Tümü') {
+    rows = rows.filter((r) => r.status === status);
+  }
+  if (search && search.trim()) {
+    const q = search.trim().toLowerCase();
+    rows = rows.filter(
+      (r) =>
+        r.trackingCode.toLowerCase().includes(q) ||
+        r.shipperName.toLowerCase().includes(q) ||
+        r.consigneeName.toLowerCase().includes(q) ||
+        r.destinationCity.toLowerCase().includes(q) ||
+        r.hsCode.toLowerCase().includes(q)
+    );
+  }
   return rows;
 }
 
 async function findById(id) {
   const db = await getDb();
-  const stmt = db.prepare('SELECT * FROM shipments WHERE id = ?');
-  stmt.bind([id]);
+  const stmt = db.prepare('SELECT * FROM shipments WHERE id = ? OR tracking_code = ?');
+  stmt.bind([id, id]);
   let result = null;
   if (stmt.step()) {
     result = mapRow(stmt.getAsObject());
@@ -110,13 +146,25 @@ async function findById(id) {
   return result;
 }
 
+async function updateStatus(id, newStatus) {
+  const db = await getDb();
+  const existing = await findById(id);
+  if (!existing) return null;
+
+  const stmt = db.prepare('UPDATE shipments SET status = ? WHERE id = ?');
+  stmt.run([newStatus, existing.id]);
+  stmt.free();
+  saveDatabase();
+  return findById(existing.id);
+}
+
 async function deleteById(id) {
   const db = await getDb();
   const existing = await findById(id);
   if (!existing) return false;
 
   const stmt = db.prepare('DELETE FROM shipments WHERE id = ?');
-  stmt.run([id]);
+  stmt.run([existing.id]);
   stmt.free();
   saveDatabase();
   return true;
@@ -126,5 +174,6 @@ module.exports = {
   createShipment,
   findAll,
   findById,
+  updateStatus,
   deleteById
 };
