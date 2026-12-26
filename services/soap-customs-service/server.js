@@ -1,6 +1,6 @@
 /**
  * Katman 3: Servis Katmanı (Service Layer)
- * WSDL sözleşmesine dayalı çalışan gerçek SOAP Gümrük & Vergi Sunucusu (Port 4001)
+ * Vektor Freight SOAP Gümrük, GTİP ve Tarife Sunucusu (Port 4001)
  */
 
 const fs = require('fs');
@@ -20,14 +20,15 @@ const customsServiceImpl = {
         const startedAt = Date.now();
         const result = calculateCustoms({
           countryCode: args.countryCode,
-          category: args.category,
+          hsCode: args.hsCode,
+          incoterm: args.incoterm,
           declaredValueUsd: args.declaredValueUsd,
           weightKg: args.weightKg
         });
         const elapsedMs = Date.now() - startedAt;
         console.log(
-          `[SOAP Customs] CalculateCustoms country=${result.countryCode} category=${result.category} ` +
-          `value=$${args.declaredValueUsd} -> totalTax=$${result.totalTaxUsd} (${result.clearanceStatus}) [${elapsedMs}ms]`
+          `[SOAP Customs] CalculateCustoms country=${result.countryCode} hs=${result.hsCode} ` +
+          `incoterm=${result.incoterm} value=$${args.declaredValueUsd} -> totalTax=$${result.totalTaxUsd} (${result.clearanceStatus}) [${elapsedMs}ms]`
         );
         return result;
       }
@@ -41,7 +42,7 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         status: 'UP',
-        service: 'soap-customs-service',
+        service: 'vektor-soap-customs-service',
         wsdl: `http://localhost:${PORT}/wsdl?wsdl`,
         timestamp: new Date().toISOString()
       })
@@ -49,10 +50,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // /wsdl dışındaki bilinmeyen yollara 404 dön (soap.listen /wsdl yolunu devralır)
   if (!req.url.startsWith('/wsdl')) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('LogiSOA SOAP Customs Service. WSDL: /wsdl?wsdl');
+    res.end('Vektor Freight SOAP Customs Service. WSDL: /wsdl?wsdl');
   }
 });
 

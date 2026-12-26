@@ -1,144 +1,151 @@
 /**
  * Katman 4: İş Mantığı (Business Logic Layer)
- * Ülke ve ürün kategorisine göre gümrük vergisi oranı, KDV, yasaklı/kısıtlı ürün kontrolü.
+ * Vektor Freight Gümrük, GTİP (HS Code), Incoterm (DDP/DAP/CIF),
+ * Müşavirlik Harcı ve Zorunlu Evrak Hesaplama Motoru.
  */
 
-const COUNTRY_PROFILES = {
-  DE: {
-    name: 'Almanya',
-    vatRate: 19.0,
-    deMinimisUsd: 160,
-    dutyRates: {
-      elektronik: 4.5,
-      tekstil: 12.0,
-      kitap: 0.0,
-      kozmetik: 6.5
-    }
+const HS_CATALOG = {
+  '8471.30': {
+    description: 'Elektronik / Taşınabilir Bilgisayar ve Bilişim Donanımı',
+    baseDuty: 3.5,
+    euAtrExempt: true,
+    docs: ['Ticari Fatura', 'Çeki Listesi', 'CE Uygunluk Beyanı', 'Menşe Şahadetnamesi']
   },
-  US: {
-    name: 'ABD',
-    vatRate: 8.5,
-    deMinimisUsd: 800,
-    dutyRates: {
-      elektronik: 3.0,
-      tekstil: 14.5,
-      kitap: 0.0,
-      kozmetik: 5.0
-    }
+  '6109.10': {
+    description: 'Tekstil / Pamuklu Örme Hazır Giyim',
+    baseDuty: 12.0,
+    euAtrExempt: true,
+    docs: ['Ticari Fatura', 'Çeki Listesi', 'EUR.1 / Menşe Şahadetnamesi']
   },
-  GB: {
-    name: 'İngiltere',
-    vatRate: 20.0,
-    deMinimisUsd: 170,
-    dutyRates: {
-      elektronik: 4.0,
-      tekstil: 12.0,
-      kitap: 0.0,
-      kozmetik: 6.0
-    }
+  '8708.99': {
+    description: 'Otomotiv Yedek Parça ve Aksamları',
+    baseDuty: 4.5,
+    euAtrExempt: true,
+    docs: ['Ticari Fatura', 'Çeki Listesi', 'Menşe Şahadetnamesi', 'ISO/TS Uygunluk Belgesi']
   },
-  JP: {
-    name: 'Japonya',
-    vatRate: 10.0,
-    deMinimisUsd: 100,
-    dutyRates: {
-      elektronik: 2.5,
-      tekstil: 10.5,
-      kitap: 0.0,
-      kozmetik: 5.8
-    }
+  '3304.99': {
+    description: 'Kozmetik ve Kişisel Bakım Ürünleri',
+    baseDuty: 6.5,
+    euAtrExempt: false,
+    docs: ['Ticari Fatura', 'MSDS Güvenlik Bilgi Formu', 'Sağlık ve Analiz Sertifikası']
   },
-  NL: {
-    name: 'Hollanda',
-    vatRate: 21.0,
-    deMinimisUsd: 160,
-    dutyRates: {
-      elektronik: 4.5,
-      tekstil: 12.0,
-      kitap: 0.0,
-      kozmetik: 6.5
-    }
+  '9018.90': {
+    description: 'Medikal Cihaz ve Tıbbi Ekipmanlar',
+    baseDuty: 2.0,
+    euAtrExempt: true,
+    docs: ['Ticari Fatura', 'CE Medikal Direktif Belgesi', 'Serbest Satış Sertifikası']
+  },
+  '1509.10': {
+    description: 'Gıda / Natürel Sızma Zeytinyağı',
+    baseDuty: 8.5,
+    euAtrExempt: false,
+    docs: ['Ticari Fatura', 'Bitki Sağlık Sertifikası', 'Laboratuvar Analiz Raporu', 'Menşe Şahadetnamesi']
   }
 };
 
-const PROHIBITED_CATEGORIES = ['yasakli', 'yanici', 'silah', 'kimyasal'];
+const COUNTRY_PROFILES = {
+  DE: { name: 'Almanya', isEu: true, vatRate: 19.0, brokerageUsd: 55.0, dutyMultiplier: 1.0 },
+  NL: { name: 'Hollanda', isEu: true, vatRate: 21.0, brokerageUsd: 52.0, dutyMultiplier: 1.0 },
+  GB: { name: 'İngiltere', isEu: false, vatRate: 20.0, brokerageUsd: 65.0, dutyMultiplier: 1.05 },
+  US: { name: 'ABD', isEu: false, vatRate: 8.5, brokerageUsd: 78.0, dutyMultiplier: 1.15 },
+  JP: { name: 'Japonya', isEu: false, vatRate: 10.0, brokerageUsd: 72.0, dutyMultiplier: 0.95 }
+};
+
+const INCOTERM_RULES = {
+  DDP: {
+    taxPayer: 'Gönderici (DDP — Gümrük Vergileri Dahil Teslim)',
+    brokerageMultiplier: 1.0,
+    note: 'Tüm gümrük vergileri, KDV ve müşavirlik masrafları ihracatçı tarafından karşılanır.'
+  },
+  DAP: {
+    taxPayer: 'Alıcı (DAP — Belirlenen Yerde Teslim)',
+    brokerageMultiplier: 0.85,
+    note: 'İthalat vergileri varış ülkesinde alıcı tarafından ödenir; tahmini tutar bilgilendirme amaçlıdır.'
+  },
+  CIF: {
+    taxPayer: 'Alıcı (CIF — Mal Bedeli, Sigorta ve Navlun)',
+    brokerageMultiplier: 0.9,
+    note: 'Varış liman/havalimanı gümrükleme ve ithalat vergileri alıcı sorumluluğundadır.'
+  }
+};
 
 function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-function calculateCustoms({ countryCode, category, declaredValueUsd, weightKg }) {
+function calculateCustoms({ countryCode, hsCode, incoterm, declaredValueUsd, weightKg }) {
   const code = String(countryCode || 'DE').trim().toUpperCase();
-  const normalizedCategory = String(category || 'elektronik').trim().toLowerCase();
+  const normalizedHs = String(hsCode || '8471.30').trim();
+  const normalizedIncoterm = String(incoterm || 'DDP').trim().toUpperCase();
   const declaredValue = Math.max(0, Number(declaredValueUsd) || 0);
   const weight = Math.max(0, Number(weightKg) || 0);
 
   const profile = COUNTRY_PROFILES[code] || {
     name: `Ülke (${code})`,
+    isEu: false,
     vatRate: 18.0,
-    deMinimisUsd: 150,
-    dutyRates: {
-      elektronik: 5.0,
-      tekstil: 12.0,
-      kitap: 0.0,
-      kozmetik: 7.0
-    }
+    brokerageUsd: 60.0,
+    dutyMultiplier: 1.0
   };
 
-  if (PROHIBITED_CATEGORIES.includes(normalizedCategory)) {
-    return {
-      countryCode: code,
-      countryName: profile.name,
-      category: normalizedCategory,
-      dutyRatePercent: 0,
-      vatRatePercent: 0,
-      dutyAmountUsd: 0,
-      vatAmountUsd: 0,
-      totalTaxUsd: 0,
-      clearanceStatus: 'RESTRICTED',
-      isProhibited: true,
-      notes: 'Bu ürün kategorisi uluslararası hava kargo gümrük mevzuatı gereği yasaklıdır.'
-    };
+  const hsEntry = HS_CATALOG[normalizedHs] || {
+    description: `Genel Ticari Eşya (GTİP ${normalizedHs})`,
+    baseDuty: 6.0,
+    euAtrExempt: false,
+    docs: ['Ticari Fatura', 'Çeki Listesi', 'Menşe Şahadetnamesi']
+  };
+
+  const incotermRule = INCOTERM_RULES[normalizedIncoterm] || INCOTERM_RULES.DDP;
+
+  // AB Gümrük Birliği (A.TR) avantajı: Türkiye -> AB (DE, NL) sanayi ürünlerinde %0 gümrük vergisi
+  const docs = [...hsEntry.docs];
+  let dutyRatePercent = round2(hsEntry.baseDuty * profile.dutyMultiplier);
+  let notes = `${profile.name} ithalat tarifesi (${normalizedIncoterm}) uygulandı. ${incotermRule.note}`;
+
+  if (profile.isEu && hsEntry.euAtrExempt) {
+    dutyRatePercent = 0.0;
+    if (!docs.includes('A.TR Dolaşım Belgesi')) {
+      docs.unshift('A.TR Dolaşım Belgesi');
+    }
+    notes = `Türkiye–AB Gümrük Birliği (A.TR) kapsamında ${normalizedHs} GTİP için %0 gümrük vergisi uygulandı; yalnızca ithalat KDV ve müşavirlik hesaplandı.`;
+  } else if (code === 'GB' && hsEntry.euAtrExempt) {
+    dutyRatePercent = round2(dutyRatePercent * 0.5);
+    docs.unshift('TR–UK Menşe Beyanı');
+    notes = `Türkiye–Birleşik Krallık STA kapsamında indirimli gümrük vergisi (%${dutyRatePercent}) uygulandı.`;
   }
 
-  let dutyRatePercent =
-    profile.dutyRates[normalizedCategory] !== undefined
-      ? profile.dutyRates[normalizedCategory]
-      : 8.0;
-
-  // De minimis muafiyeti: Beyan değeri ülke muafiyet sınırının altındaysa gümrük vergisi 0%
-  let notes = `${profile.name} standart gümrük tarifesi uygulandı.`;
-  if (declaredValue > 0 && declaredValue <= profile.deMinimisUsd && normalizedCategory !== 'kozmetik') {
-    dutyRatePercent = 0;
-    notes = `${profile.name} muafiyet eşiği ($${profile.deMinimisUsd}) altında olduğu için gümrük vergisi muafiyeti uygulandı; yalnızca KDV hesaplandı.`;
-  }
-
-  const vatRatePercent = normalizedCategory === 'kitap' ? Math.min(profile.vatRate, 7.0) : profile.vatRate;
-
+  const vatRatePercent = normalizedHs === '1509.10' ? Math.min(profile.vatRate, 9.0) : profile.vatRate;
   const dutyAmountUsd = round2(declaredValue * (dutyRatePercent / 100));
   const vatAmountUsd = round2((declaredValue + dutyAmountUsd) * (vatRatePercent / 100));
-  const totalTaxUsd = round2(dutyAmountUsd + vatAmountUsd);
+  const brokerageFeeUsd = round2(profile.brokerageUsd * incotermRule.brokerageMultiplier);
+  const totalTaxUsd = round2(dutyAmountUsd + vatAmountUsd + brokerageFeeUsd);
 
   let clearanceStatus = 'APPROVED';
-  if (normalizedCategory === 'kozmetik' && (weight > 10 || declaredValue > 1500)) {
+  if (normalizedHs === '3304.99' && (weight > 25 || declaredValue > 5000)) {
     clearanceStatus = 'MANUAL_REVIEW';
-    notes = 'Kozmetik ürünlerde yüksek ağırlık/değer nedeniyle MSDS ve sağlık sertifikası incelemesi gerekir.';
-  } else if (declaredValue > 5000) {
+    notes = 'Kozmetik sevkiyatlarda yüksek ağırlık/değer nedeniyle MSDS ve sağlık sertifikası ön incelemesi gerekir.';
+  } else if (normalizedHs === '9018.90' && declaredValue > 10000) {
     clearanceStatus = 'MANUAL_REVIEW';
-    notes = 'Yüksek beyan değeri ($5000+) nedeniyle ticari gümrük beyannamesi manuel onaya yönlendirildi.';
-  } else if (normalizedCategory === 'kitap') {
-    notes = 'Kitap/basılı yayın kategorisinde gümrük vergisi muafiyeti ve indirimli KDV uygulandı.';
+    notes = 'Medikal cihaz sevkiyatında varış ülkesi sağlık otoritesi (CE/FDA) ön onayı gerekir.';
+  } else if (declaredValue > 25000) {
+    clearanceStatus = 'MANUAL_REVIEW';
+    notes = 'Yüksek fatura tutarı ($25,000+) nedeniyle tam ticari beyanname gümrük müşaviri onayına yönlendirildi.';
   }
 
   return {
     countryCode: code,
     countryName: profile.name,
-    category: normalizedCategory,
+    hsCode: normalizedHs,
+    hsDescription: hsEntry.description,
+    incoterm: normalizedIncoterm,
     dutyRatePercent,
     vatRatePercent,
     dutyAmountUsd,
     vatAmountUsd,
+    brokerageFeeUsd,
     totalTaxUsd,
+    taxPayer: incotermRule.taxPayer,
+    requiredDocumentsCsv: docs.join(' | '),
     clearanceStatus,
     isProhibited: false,
     notes
@@ -146,5 +153,6 @@ function calculateCustoms({ countryCode, category, declaredValueUsd, weightKg })
 }
 
 module.exports = {
-  calculateCustoms
+  calculateCustoms,
+  HS_CATALOG
 };
