@@ -1,0 +1,12 @@
+{
+  "name": "logisoa-soap-customs-service",
+  "version": "1.0.0",
+  "description": "LogiSOA SOAP Gumruk ve Vergi Hesaplama Servisi (Katman 3 & 4)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "soap": "^1.1.8"
+  }
+}
