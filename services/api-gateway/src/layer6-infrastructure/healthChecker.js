@@ -1,6 +1,6 @@
 /**
  * Katman 6: Altyapı ve Yönetişim (Infrastructure & Governance Layer)
- * Tüm SOA servislerinin (REST, SOAP, gRPC, SQLite, Harici API'ler) canlı sağlık kontrolü.
+ * Vektor Freight tüm servislerin (REST, SOAP, gRPC, SQLite, Harici API'ler) canlı sağlık kontrolü.
  */
 
 const axios = require('axios');
@@ -16,15 +16,17 @@ async function checkSoapHealth() {
     const isValidWsdl = typeof response.data === 'string' && response.data.includes('CustomsService');
     return {
       status: isValidWsdl ? 'UP' : 'DEGRADED',
-      protocol: 'SOAP/WSDL',
+      protocol: 'SOAP 1.1 / WSDL',
       endpoint: config.soapWsdlUrl,
+      port: 4001,
       latencyMs: Date.now() - startedAt
     };
   } catch (err) {
     return {
       status: 'DOWN',
-      protocol: 'SOAP/WSDL',
+      protocol: 'SOAP 1.1 / WSDL',
       endpoint: config.soapWsdlUrl,
+      port: 4001,
       latencyMs: Date.now() - startedAt,
       error: err.message
     };
@@ -37,15 +39,17 @@ async function checkGrpcHealth() {
     const res = await grpcClient.healthCheck();
     return {
       status: res && res.status === 'UP' ? 'UP' : 'DEGRADED',
-      protocol: 'gRPC/Protobuf',
+      protocol: 'gRPC / Protobuf (HTTP/2)',
       endpoint: config.grpcAddress,
+      port: 50051,
       latencyMs: Date.now() - startedAt
     };
   } catch (err) {
     return {
       status: 'DOWN',
-      protocol: 'gRPC/Protobuf',
+      protocol: 'gRPC / Protobuf (HTTP/2)',
       endpoint: config.grpcAddress,
+      port: 50051,
       latencyMs: Date.now() - startedAt,
       error: err.message
     };
@@ -58,14 +62,15 @@ async function checkDbHealth() {
     const ok = await database.ping();
     return {
       status: ok ? 'UP' : 'DOWN',
-      engine: 'SQLite (sql.js)',
-      file: 'data/shipments.sqlite',
+      protocol: 'SQLite (sql.js WASM)',
+      endpoint: 'data/shipments.sqlite',
       latencyMs: Date.now() - startedAt
     };
   } catch (err) {
     return {
       status: 'DOWN',
-      engine: 'SQLite (sql.js)',
+      protocol: 'SQLite (sql.js WASM)',
+      endpoint: 'data/shipments.sqlite',
       latencyMs: Date.now() - startedAt,
       error: err.message
     };
@@ -78,15 +83,16 @@ async function checkSystemHealth() {
     checkGrpcHealth(),
     checkDbHealth(),
     externalApiClient.getExchangeRates(),
-    externalApiClient.getDestinationWeather(config.destinations.DE)
+    externalApiClient.getDestinationWeather(config.destinationHubs.BER)
   ]);
 
   const services = {
     restGateway: {
       status: 'UP',
-      protocol: 'REST/JSON',
+      protocol: 'REST / JSON',
       endpoint: `http://localhost:${config.port}/api`,
-      latencyMs: 0
+      port: config.port,
+      latencyMs: 1
     },
     soapCustoms: soap,
     grpcPricing: grpc,
@@ -94,14 +100,14 @@ async function checkSystemHealth() {
     frankfurterApi: {
       status: 'UP',
       source: fx.source,
-      protocol: 'REST/External',
-      endpoint: config.frankfurterUrl,
+      protocol: 'External REST / JSON',
+      endpoint: fx.endpoint,
       latencyMs: fx.latencyMs
     },
     openMeteoApi: {
       status: 'UP',
       source: weather.source,
-      protocol: 'REST/External',
+      protocol: 'External REST / JSON',
       endpoint: config.openMeteoBaseUrl,
       latencyMs: weather.latencyMs
     }

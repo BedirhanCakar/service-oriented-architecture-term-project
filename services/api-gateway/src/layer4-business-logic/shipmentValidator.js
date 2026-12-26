@@ -1,12 +1,9 @@
 /**
  * Katman 4: İş Mantığı Katmanı (Business Logic Layer)
- * Gönderi girdi doğrulaması, destinasyon çözümleme ve hava durumuna göre gecikme riski skorlama.
+ * Vektor Freight teklif/gönderi doğrulama, gümrük tarife doğrulama ve hava risk skoru.
  */
 
 const config = require('../layer6-infrastructure/config');
-
-const ALLOWED_CATEGORIES = ['elektronik', 'tekstil', 'kitap', 'kozmetik'];
-const ALLOWED_SHIPPING_TYPES = ['standard', 'express'];
 
 function createValidationError(message, details) {
   const err = new Error(message);
@@ -16,92 +13,124 @@ function createValidationError(message, details) {
   return err;
 }
 
-function validateAndNormalizeQuoteRequest(body = {}) {
+function validateQuoteInput(body = {}) {
   const errors = [];
 
-  const originCity = String(body.originCity || 'İstanbul').trim();
-  const destinationCountry = String(body.destinationCountry || '').trim().toUpperCase();
-  const category = String(body.category || '').trim().toLowerCase();
-  const shippingType = String(body.shippingType || 'standard').trim().toLowerCase();
+  const shipperName = String(body.shipperName || 'Ege Export A.Ş.').trim();
+  const consigneeName = String(body.consigneeName || 'Global Trade Partner GmbH').trim();
+  const originHub = String(body.originHub || 'IST').trim().toUpperCase();
+  const destinationHub = String(body.destinationHub || '').trim().toUpperCase();
+  const hsCode = String(body.hsCode || '8471.30').trim();
+  const incoterm = String(body.incoterm || 'DDP').trim().toUpperCase();
 
+  const pieceCount = parseInt(body.pieceCount ?? 1, 10);
   const declaredValueUsd = Number(body.declaredValueUsd);
   const weightKg = Number(body.weightKg);
   const lengthCm = Number(body.lengthCm);
   const widthCm = Number(body.widthCm);
   const heightCm = Number(body.heightCm);
 
-  if (!originCity) errors.push('Çıkış şehri (originCity) boş olamaz.');
-  if (!config.destinations[destinationCountry]) {
-    errors.push(`Geçersiz varış ülkesi. Desteklenenler: ${Object.keys(config.destinations).join(', ')}`);
+  if (!config.originHubs[originHub]) {
+    errors.push(`Geçersiz çıkış hub'ı. Desteklenenler: ${Object.keys(config.originHubs).join(', ')}`);
   }
-  if (!ALLOWED_CATEGORIES.includes(category)) {
-    errors.push(`Geçersiz ürün kategorisi. Desteklenenler: ${ALLOWED_CATEGORIES.join(', ')}`);
+  if (!config.destinationHubs[destinationHub]) {
+    errors.push(`Geçersiz varış hub'ı. Desteklenenler: ${Object.keys(config.destinationHubs).join(', ')}`);
   }
-  if (!ALLOWED_SHIPPING_TYPES.includes(shippingType)) {
-    errors.push(`Geçersiz gönderi tipi. Desteklenenler: ${ALLOWED_SHIPPING_TYPES.join(', ')}`);
+  if (!config.incoterms.includes(incoterm)) {
+    errors.push(`Geçersiz Incoterm. Desteklenenler: ${config.incoterms.join(', ')}`);
   }
-  if (!Number.isFinite(declaredValueUsd) || declaredValueUsd <= 0 || declaredValueUsd > 100000) {
-    errors.push('Beyan değeri (declaredValueUsd) 0 ile 100.000 USD arasında olmalıdır.');
+  if (!Number.isInteger(pieceCount) || pieceCount < 1 || pieceCount > 500) {
+    errors.push('Koli adedi 1 ile 500 arasında tam sayı olmalıdır.');
   }
-  if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 1000) {
-    errors.push('Ağırlık (weightKg) 0 ile 1.000 kg arasında olmalıdır.');
+  if (!Number.isFinite(declaredValueUsd) || declaredValueUsd <= 0 || declaredValueUsd > 500000) {
+    errors.push('Beyan değeri 1 ile 500.000 USD arasında olmalıdır.');
   }
-  if (!Number.isFinite(lengthCm) || lengthCm <= 0 || lengthCm > 300) {
-    errors.push('En (lengthCm) 1 ile 300 cm arasında olmalıdır.');
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 10000) {
+    errors.push('Toplam ağırlık 0.5 ile 10.000 kg arasında olmalıdır.');
   }
-  if (!Number.isFinite(widthCm) || widthCm <= 0 || widthCm > 300) {
-    errors.push('Boy (widthCm) 1 ile 300 cm arasında olmalıdır.');
+  if (!Number.isFinite(lengthCm) || lengthCm <= 0 || lengthCm > 400) {
+    errors.push('En 1 ile 400 cm arasında olmalıdır.');
   }
-  if (!Number.isFinite(heightCm) || heightCm <= 0 || heightCm > 300) {
-    errors.push('Yükseklik (heightCm) 1 ile 300 cm arasında olmalıdır.');
+  if (!Number.isFinite(widthCm) || widthCm <= 0 || widthCm > 400) {
+    errors.push('Boy 1 ile 400 cm arasında olmalıdır.');
+  }
+  if (!Number.isFinite(heightCm) || heightCm <= 0 || heightCm > 400) {
+    errors.push('Yükseklik 1 ile 400 cm arasında olmalıdır.');
   }
 
   if (errors.length > 0) {
-    throw createValidationError('Gönderi bilgileri doğrulamadan geçemedi.', errors);
+    throw createValidationError('Teklif bilgileri doğrulamadan geçemedi.', errors);
   }
 
-  const destination = config.destinations[destinationCountry];
+  const origin = config.originHubs[originHub];
+  const destination = config.destinationHubs[destinationHub];
 
   return {
-    originCity,
-    destinationCountry: destination.code,
+    shipperName,
+    consigneeName,
+    originHub: origin.code,
+    originCity: origin.city,
+    destinationHub: destination.code,
     destinationCity: destination.city,
-    destinationName: destination.country,
+    destinationCountry: destination.country,
+    destinationCountryCode: destination.countryCode,
     destinationCoords: { lat: destination.lat, lon: destination.lon },
-    category,
+    hsCode,
+    incoterm,
+    pieceCount,
     declaredValueUsd,
     weightKg,
     lengthCm,
     widthCm,
-    heightCm,
-    shippingType
+    heightCm
   };
 }
 
-/**
- * Open-Meteo hava durumu verilerine göre kargo operasyon gecikme risk skoru üretir.
- */
+function validateCustomsLookupInput(body = {}) {
+  const errors = [];
+  const countryCode = String(body.countryCode || 'DE').trim().toUpperCase();
+  const hsCode = String(body.hsCode || '8471.30').trim();
+  const incoterm = String(body.incoterm || 'DDP').trim().toUpperCase();
+  const declaredValueUsd = Number(body.declaredValueUsd);
+  const weightKg = Number(body.weightKg || 10);
+
+  if (!['DE', 'NL', 'GB', 'US', 'JP'].includes(countryCode)) {
+    errors.push('Desteklenen ülkeler: DE, NL, GB, US, JP');
+  }
+  if (!config.incoterms.includes(incoterm)) {
+    errors.push(`Desteklenen Incoterms: ${config.incoterms.join(', ')}`);
+  }
+  if (!Number.isFinite(declaredValueUsd) || declaredValueUsd <= 0) {
+    errors.push('Fatura tutarı (USD) 0 dan büyük olmalıdır.');
+  }
+
+  if (errors.length > 0) {
+    throw createValidationError('Gümrük sorgu parametreleri geçersiz.', errors);
+  }
+
+  return { countryCode, hsCode, incoterm, declaredValueUsd, weightKg };
+}
+
 function evaluateWeatherDelayRisk(weather) {
-  const temp = Number(weather.temperatureC ?? 15);
-  const wind = Number(weather.windSpeedKmh ?? 10);
+  const temp = Number(weather.temperatureC ?? 14);
+  const wind = Number(weather.windSpeedKmh ?? 12);
   const code = Number(weather.weatherCode ?? 0);
 
   let riskScore = 10;
   const reasons = [];
 
-  // WMO Weather Code analizi
   if (code >= 95) {
     riskScore += 55;
-    reasons.push('Şiddetli fırtına / gök gürültülü sağanak');
+    reasons.push('Şiddetli fırtına / yıldırım riski');
   } else if (code >= 71 && code <= 86) {
     riskScore += 45;
-    reasons.push('Kar yağışı / buzlanma riski');
+    reasons.push('Kar yağışı ve pist buzlanma riski');
   } else if (code >= 51 && code <= 67) {
     riskScore += 25;
     reasons.push('Yağışlı hava koşulları');
   } else if (code >= 45 && code <= 48) {
     riskScore += 30;
-    reasons.push('Yoğun sis nedeniyle havaalanı görüş kısıtı');
+    reasons.push('Düşük görüş mesafesi / yoğun sis');
   }
 
   if (wind >= 45) {
@@ -133,11 +162,12 @@ function evaluateWeatherDelayRisk(weather) {
     riskLevel,
     riskScore,
     extraDays,
-    reason: reasons.length > 0 ? reasons.join(', ') : 'Hava koşulları uçuş ve dağıtım için elverişli.'
+    reason: reasons.length > 0 ? reasons.join(', ') : 'Hava ve pist koşulları normal operasyon için elverişli.'
   };
 }
 
 module.exports = {
-  validateAndNormalizeQuoteRequest,
+  validateQuoteInput,
+  validateCustomsLookupInput,
   evaluateWeatherDelayRisk
 };

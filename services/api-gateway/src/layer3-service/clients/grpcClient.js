@@ -1,6 +1,5 @@
 /**
- * Katman 3: Servis İstemcisi — gRPC Fiyatlandırma İstemcisi
- * Protobuf sözleşmesini yükler ve Promise tabanlı gRPC çağrıları yapar.
+ * Katman 3: Servis İstemcisi — gRPC Çoklu Tarife Fiyatlandırma İstemcisi
  */
 
 const grpc = require('@grpc/grpc-js');
@@ -15,29 +14,30 @@ const packageDefinition = protoLoader.loadSync(config.protoPath, {
   oneofs: true
 });
 
-const pricingProto = grpc.loadPackageDefinition(packageDefinition).logisoa.pricing;
+const pricingProto = grpc.loadPackageDefinition(packageDefinition).vektor.pricing;
 
 const client = new pricingProto.PricingService(
   config.grpcAddress,
   grpc.credentials.createInsecure()
 );
 
-function calculateShippingPrice(payload) {
+function calculateShippingQuotes(payload) {
   const startedAt = Date.now();
   const grpcPayload = {
-    origin_city: payload.originCity,
-    destination_country: payload.destinationCountry,
-    destination_city: payload.destinationCity,
+    origin_hub: payload.originHub,
+    destination_hub: payload.destinationHub,
+    destination_country: payload.destinationCountryCode,
+    piece_count: Number(payload.pieceCount || 1),
     weight_kg: Number(payload.weightKg),
     length_cm: Number(payload.lengthCm),
     width_cm: Number(payload.widthCm),
     height_cm: Number(payload.heightCm),
-    shipping_type: payload.shippingType
+    declared_value_usd: Number(payload.declaredValueUsd)
   };
 
   return new Promise((resolve, reject) => {
     const deadline = new Date(Date.now() + 4000);
-    client.CalculateShippingPrice(grpcPayload, { deadline }, (err, response) => {
+    client.CalculateShippingQuotes(grpcPayload, { deadline }, (err, response) => {
       if (err) {
         const wrapped = new Error(`gRPC Pricing Servisi hatası: ${err.details || err.message}`);
         wrapped.statusCode = 502;
@@ -45,16 +45,29 @@ function calculateShippingPrice(payload) {
         return reject(wrapped);
       }
 
+      const options = (response.options || []).map((opt) => ({
+        tierCode: opt.tier_code,
+        serviceName: opt.service_name,
+        carrierCode: opt.carrier_code,
+        baseFreightUsd: Number(opt.base_freight_usd),
+        fuelSurchargeUsd: Number(opt.fuel_surcharge_usd),
+        insuranceUsd: Number(opt.insurance_usd),
+        totalFreightUsd: Number(opt.total_freight_usd),
+        transitWindow: opt.transit_window,
+        minDays: Number(opt.min_days),
+        maxDays: Number(opt.max_days),
+        recommended: Boolean(opt.recommended)
+      }));
+
       resolve({
         data: {
+          originHub: response.origin_hub,
+          destinationHub: response.destination_hub,
+          distanceKm: Number(response.distance_km),
+          actualWeightKg: Number(response.actual_weight_kg),
           volumetricWeightDesi: Number(response.volumetric_weight_desi),
           chargeableWeightKg: Number(response.chargeable_weight_kg),
-          distanceKm: Number(response.distance_km),
-          basePriceUsd: Number(response.base_price_usd),
-          fuelSurchargeUsd: Number(response.fuel_surcharge_usd),
-          totalShippingUsd: Number(response.total_shipping_usd),
-          estimatedDays: Number(response.estimated_days),
-          rateTier: response.rate_tier
+          options
         },
         rawResponse: response,
         requestPayload: grpcPayload,
@@ -76,6 +89,6 @@ function healthCheck() {
 }
 
 module.exports = {
-  calculateShippingPrice,
+  calculateShippingQuotes,
   healthCheck
 };

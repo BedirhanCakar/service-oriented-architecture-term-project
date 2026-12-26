@@ -1,7 +1,7 @@
 /**
  * Katman 3: Harici Servis Adaptörü (External API Client)
- * 1) Frankfurter API — Canlı USD -> TRY, EUR döviz kurları (4sn timeout + fallback)
- * 2) Open-Meteo API — Varış şehri anlık hava durumu (4sn timeout + fallback)
+ * 1) Frankfurter API — Canlı USD/TRY, EUR/TRY, GBP/TRY döviz kurları (4sn timeout + fallback)
+ * 2) Open-Meteo API — Varış havalimanı/liman anlık hava durumu (4sn timeout + fallback)
  */
 
 const axios = require('axios');
@@ -29,32 +29,42 @@ const WMO_WEATHER_DESCRIPTIONS = {
 };
 
 function describeWeatherCode(code) {
-  return WMO_WEATHER_DESCRIPTIONS[code] || `Hava Kodu (${code})`;
+  return WMO_WEATHER_DESCRIPTIONS[code] || `Meteorolojik Kod (${code})`;
+}
+
+function round4(n) {
+  return Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 }
 
 async function getExchangeRates() {
   const startedAt = Date.now();
+  const url = `${config.frankfurterBaseUrl}?from=USD&to=TRY,EUR,GBP`;
   try {
-    const response = await axios.get(config.frankfurterUrl, {
+    const response = await axios.get(url, {
       timeout: config.externalApiTimeoutMs
     });
 
     const data = response.data;
-    const tryRate = Number(data?.rates?.TRY);
-    const eurRate = Number(data?.rates?.EUR);
+    const usdTry = Number(data?.rates?.TRY);
+    const usdEur = Number(data?.rates?.EUR);
+    const usdGbp = Number(data?.rates?.GBP);
 
-    if (!Number.isFinite(tryRate) || !Number.isFinite(eurRate)) {
+    if (!Number.isFinite(usdTry) || !Number.isFinite(usdEur) || !Number.isFinite(usdGbp)) {
       throw new Error('Frankfurter API yanıtında geçerli kur bilgisi bulunamadı.');
     }
 
     return {
       source: 'live',
-      base: data.base || 'USD',
+      base: 'USD',
       date: data.date || new Date().toISOString().slice(0, 10),
       rates: {
-        TRY: tryRate,
-        EUR: eurRate
+        USD_TRY: round4(usdTry),
+        EUR_TRY: round4(usdTry / usdEur),
+        GBP_TRY: round4(usdTry / usdGbp),
+        USD_EUR: round4(usdEur),
+        USD_GBP: round4(usdGbp)
       },
+      endpoint: url,
       latencyMs: Date.now() - startedAt,
       raw: data
     };
@@ -67,10 +77,7 @@ async function getExchangeRates() {
       amount: 1,
       base: 'USD',
       date: new Date().toISOString().slice(0, 10),
-      rates: {
-        TRY: 35.4,
-        EUR: 0.92
-      },
+      rates: { TRY: 35.4, EUR: 0.92, GBP: 0.79 },
       fallbackReason: err.message
     };
 
@@ -78,16 +85,23 @@ async function getExchangeRates() {
       source: 'fallback',
       base: 'USD',
       date: fallbackRaw.date,
-      rates: fallbackRaw.rates,
+      rates: {
+        USD_TRY: 35.4,
+        EUR_TRY: 38.4783,
+        GBP_TRY: 44.8101,
+        USD_EUR: 0.92,
+        USD_GBP: 0.79
+      },
+      endpoint: url,
       latencyMs: Date.now() - startedAt,
       raw: fallbackRaw
     };
   }
 }
 
-async function getDestinationWeather(destination) {
+async function getDestinationWeather(hub) {
   const startedAt = Date.now();
-  const url = `${config.openMeteoBaseUrl}?latitude=${destination.lat}&longitude=${destination.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
+  const url = `${config.openMeteoBaseUrl}?latitude=${hub.lat}&longitude=${hub.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
 
   try {
     const response = await axios.get(url, {
@@ -103,29 +117,31 @@ async function getDestinationWeather(destination) {
 
     return {
       source: 'live',
-      city: destination.city,
-      country: destination.country,
+      hubCode: hub.code,
+      city: hub.city,
+      country: hub.country,
       temperatureC: Number(current.temperature_2m),
       windSpeedKmh: Number(current.wind_speed_10m ?? 0),
       weatherCode,
       condition: describeWeatherCode(weatherCode),
       observedAt: current.time || new Date().toISOString(),
+      endpoint: url,
       latencyMs: Date.now() - startedAt,
       raw: response.data
     };
   } catch (err) {
     logger.warn('Open-Meteo API unavailable, using fallback weather data', {
-      city: destination.city,
+      hub: hub.code,
       reason: err.message
     });
 
     const fallbackRaw = {
-      latitude: destination.lat,
-      longitude: destination.lon,
+      latitude: hub.lat,
+      longitude: hub.lon,
       current: {
         time: new Date().toISOString(),
-        temperature_2m: 14.5,
-        wind_speed_10m: 12.0,
+        temperature_2m: 12.5,
+        wind_speed_10m: 14.0,
         weather_code: 2
       },
       fallbackReason: err.message
@@ -133,13 +149,15 @@ async function getDestinationWeather(destination) {
 
     return {
       source: 'fallback',
-      city: destination.city,
-      country: destination.country,
+      hubCode: hub.code,
+      city: hub.city,
+      country: hub.country,
       temperatureC: fallbackRaw.current.temperature_2m,
       windSpeedKmh: fallbackRaw.current.wind_speed_10m,
       weatherCode: fallbackRaw.current.weather_code,
       condition: describeWeatherCode(fallbackRaw.current.weather_code),
       observedAt: fallbackRaw.current.time,
+      endpoint: url,
       latencyMs: Date.now() - startedAt,
       raw: fallbackRaw
     };
