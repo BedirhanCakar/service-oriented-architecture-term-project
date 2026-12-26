@@ -1,33 +1,47 @@
 syntax = "proto3";
 
-package logisoa.pricing;
+package vektor.pricing;
 
-// LogiSOA Desi, Mesafe ve Rota Fiyatlandirma gRPC Servisi (Katman 3)
+// Vektor Freight Desi, Mesafe ve Coklu Tarife Fiyatlandirma gRPC Servisi (Katman 3)
 service PricingService {
-  rpc CalculateShippingPrice (PriceRequest) returns (PriceResponse);
+  rpc CalculateShippingQuotes (QuoteRequest) returns (QuoteResponse);
   rpc HealthCheck (HealthRequest) returns (HealthResponse);
 }
 
-message PriceRequest {
-  string origin_city = 1;
-  string destination_country = 2;
-  string destination_city = 3;
-  double weight_kg = 4;
-  double length_cm = 5;
-  double width_cm = 6;
-  double height_cm = 7;
-  string shipping_type = 8; // "standard" veya "express"
+message QuoteRequest {
+  string origin_hub = 1;
+  string destination_hub = 2;
+  string destination_country = 3;
+  int32 piece_count = 4;
+  double weight_kg = 5;
+  double length_cm = 6;
+  double width_cm = 7;
+  double height_cm = 8;
+  double declared_value_usd = 9;
 }
 
-message PriceResponse {
-  double volumetric_weight_desi = 1;
-  double chargeable_weight_kg = 2;
-  double distance_km = 3;
-  double base_price_usd = 4;
+message ServiceOption {
+  string tier_code = 1;          // "economy", "standard_air", "express_priority"
+  string service_name = 2;       // "Economy", "Standard Air", "Express Priority"
+  string carrier_code = 3;       // "VK-ECO", "VK-AIR", "VK-EXP"
+  double base_freight_usd = 4;
   double fuel_surcharge_usd = 5;
-  double total_shipping_usd = 6;
-  int32 estimated_days = 7;
-  string rate_tier = 8;
+  double insurance_usd = 6;
+  double total_freight_usd = 7;
+  string transit_window = 8;     // orn. "2-3 is gunu"
+  int32 min_days = 9;
+  int32 max_days = 10;
+  bool recommended = 11;
+}
+
+message QuoteResponse {
+  string origin_hub = 1;
+  string destination_hub = 2;
+  double distance_km = 3;
+  double actual_weight_kg = 4;
+  double volumetric_weight_desi = 5;
+  double chargeable_weight_kg = 6;
+  repeated ServiceOption options = 7;
 }
 
 message HealthRequest {}

@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <definitions
   name="CustomsService"
-  targetNamespace="http://logisoa.example.com/customs"
+  targetNamespace="http://vektorfreight.example.com/customs"
   xmlns="http://schemas.xmlsoap.org/wsdl/"
-  xmlns:tns="http://logisoa.example.com/customs"
+  xmlns:tns="http://vektorfreight.example.com/customs"
   xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
   xmlns:xsd="http://www.w3.org/2001/XMLSchema">
 
   <types>
-    <xsd:schema targetNamespace="http://logisoa.example.com/customs">
+    <xsd:schema targetNamespace="http://vektorfreight.example.com/customs">
       <xsd:element name="CalculateCustomsRequest">
         <xsd:complexType>
           <xsd:sequence>
             <xsd:element name="countryCode" type="xsd:string"/>
-            <xsd:element name="category" type="xsd:string"/>
+            <xsd:element name="hsCode" type="xsd:string"/>
+            <xsd:element name="incoterm" type="xsd:string"/>
             <xsd:element name="declaredValueUsd" type="xsd:double"/>
             <xsd:element name="weightKg" type="xsd:double"/>
           </xsd:sequence>
@@ -25,12 +26,17 @@
           <xsd:sequence>
             <xsd:element name="countryCode" type="xsd:string"/>
             <xsd:element name="countryName" type="xsd:string"/>
-            <xsd:element name="category" type="xsd:string"/>
+            <xsd:element name="hsCode" type="xsd:string"/>
+            <xsd:element name="hsDescription" type="xsd:string"/>
+            <xsd:element name="incoterm" type="xsd:string"/>
             <xsd:element name="dutyRatePercent" type="xsd:double"/>
             <xsd:element name="vatRatePercent" type="xsd:double"/>
             <xsd:element name="dutyAmountUsd" type="xsd:double"/>
             <xsd:element name="vatAmountUsd" type="xsd:double"/>
+            <xsd:element name="brokerageFeeUsd" type="xsd:double"/>
             <xsd:element name="totalTaxUsd" type="xsd:double"/>
+            <xsd:element name="taxPayer" type="xsd:string"/>
+            <xsd:element name="requiredDocumentsCsv" type="xsd:string"/>
             <xsd:element name="clearanceStatus" type="xsd:string"/>
             <xsd:element name="isProhibited" type="xsd:boolean"/>
             <xsd:element name="notes" type="xsd:string"/>
@@ -58,7 +64,7 @@
   <binding name="CustomsBinding" type="tns:CustomsPortType">
     <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
     <operation name="CalculateCustoms">
-      <soap:operation soapAction="http://logisoa.example.com/customs/CalculateCustoms"/>
+      <soap:operation soapAction="http://vektorfreight.example.com/customs/CalculateCustoms"/>
       <input>
         <soap:body use="literal"/>
       </input>
@@ -69,7 +75,7 @@
   </binding>
 
   <service name="CustomsService">
-    <documentation>LogiSOA Gumruk ve Vergi Hesaplama SOAP Servisi (Katman 3)</documentation>
+    <documentation>Vektor Freight Gumruk, GTIP ve Tarife Hesaplama SOAP Servisi (Katman 3)</documentation>
     <port name="CustomsPort" binding="tns:CustomsBinding">
       <soap:address location="http://localhost:4001/wsdl"/>
     </port>
