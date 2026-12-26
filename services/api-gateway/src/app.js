@@ -1,7 +1,6 @@
 /**
- * LogiSOA API Gateway — Express Giriş Noktası (Port 3000)
- * Katman 2 (Orkestrasyon), Katman 3 (REST & İstemciler), Katman 4 (İş Mantığı),
- * Katman 5 (SQLite Veri Erişimi), Katman 6 (Altyapı & Yönetişim) bileşenlerini birleştirir.
+ * Vektor Freight API Gateway — Express Giriş Noktası (Port 3000)
+ * 6 Katmanlı Servis Odaklı Mimari (SOA) Orkestratör & REST Katmanı.
  */
 
 const express = require('express');
@@ -21,14 +20,18 @@ app.use(correlationMiddleware);
 
 app.get('/', (_req, res) => {
   res.json({
-    service: 'LogiSOA API Gateway',
+    service: 'Vektor Freight API Gateway',
     architecture: '6-Layer Service-Oriented Architecture (SOA)',
     endpoints: {
-      quote: 'POST /api/shipments/quote',
-      list: 'GET /api/shipments',
-      detail: 'GET /api/shipments/:id',
-      delete: 'DELETE /api/shipments/:id',
+      dashboard: 'GET /api/dashboard/summary',
+      quote: 'POST /api/quotes/calculate',
+      shipments: 'GET/POST /api/shipments',
+      shipmentDetail: 'GET/DELETE /api/shipments/:id',
+      shipmentStatus: 'PATCH /api/shipments/:id/status',
+      customsLookup: 'POST /api/customs/lookup',
+      liveRates: 'GET /api/rates/live',
       health: 'GET /api/health',
+      traces: 'GET /api/telemetry/traces',
       contracts: 'GET /api/contracts'
     }
   });
@@ -40,7 +43,7 @@ app.use(errorHandler);
 async function bootstrap() {
   await initDatabase();
   app.listen(config.port, () => {
-    logger.info(`LogiSOA API Gateway listening on http://localhost:${config.port}`, {
+    logger.info(`Vektor Freight API Gateway listening on http://localhost:${config.port}`, {
       soapWsdlUrl: config.soapWsdlUrl,
       grpcAddress: config.grpcAddress
     });
