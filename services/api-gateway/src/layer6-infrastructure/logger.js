@@ -1,0 +1,29 @@
+/**
+ * Katman 6: Altyapı ve Yönetişim (Infrastructure & Governance Layer)
+ * Yapılandırılmış (Structured) JSON loglayıcı.
+ */
+
+function formatLog(level, message, meta = {}) {
+  const entry = {
+    timestamp: new Date().toISOString(),
+    level,
+    service: 'api-gateway',
+    message,
+    ...meta
+  };
+  return JSON.stringify(entry);
+}
+
+const logger = {
+  info(message, meta) {
+    console.log(formatLog('INFO', message, meta));
+  },
+  warn(message, meta) {
+    console.warn(formatLog('WARN', message, meta));
+  },
+  error(message, meta) {
+    console.error(formatLog('ERROR', message, meta));
+  }
+};
+
+module.exports = logger;
