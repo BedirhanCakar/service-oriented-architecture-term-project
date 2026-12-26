@@ -1,64 +1,143 @@
 /**
  * Katman 4: İş Mantığı (Business Logic Layer)
- * En * Boy * Yükseklik / 5000 desi hesabı, ağırlık kıyası, mesafe ve gönderi hızına göre
- * USD baz kargo fiyatı, yakıt ek ücreti ve tahmini teslimat süresi hesaplar.
+ * Vektor Freight Çoklu Tarife Fiyatlandırma Motoru:
+ * Desi (En*Boy*Yükseklik/5000 * koli adedi), ağırlık kıyası, hub mesafesi ve
+ * 3 ayrı servis seçeneği (Economy, Standard Air, Express Priority) hesaplar.
  */
 
-const ROUTE_DISTANCES_KM = {
-  DE: { city: 'Berlin', distanceKm: 1737, zone: 'EUROPE_CENTRAL', perKgUsd: 6.2, baseFeeUsd: 18, stdDays: 5, expDays: 2 },
-  NL: { city: 'Amsterdam', distanceKm: 2210, zone: 'EUROPE_WEST', perKgUsd: 6.8, baseFeeUsd: 20, stdDays: 5, expDays: 2 },
-  GB: { city: 'Londra', distanceKm: 2500, zone: 'EUROPE_UK', perKgUsd: 7.4, baseFeeUsd: 22, stdDays: 6, expDays: 2 },
-  US: { city: 'New York', distanceKm: 8070, zone: 'NORTH_AMERICA', perKgUsd: 11.5, baseFeeUsd: 35, stdDays: 9, expDays: 3 },
-  JP: { city: 'Tokyo', distanceKm: 8960, zone: 'ASIA_PACIFIC', perKgUsd: 12.8, baseFeeUsd: 38, stdDays: 10, expDays: 4 }
+const HUB_COORDS = {
+  IST: { lat: 41.2753, lon: 28.7519 }, // İstanbul Havalimanı
+  ADB: { lat: 38.2924, lon: 27.157 },  // İzmir Adnan Menderes
+  MER: { lat: 36.8, lon: 34.6333 },    // Mersin Liman / Hub
+  BER: { lat: 52.3667, lon: 13.5033 }, // Berlin Brandenburg
+  RTM: { lat: 51.9244, lon: 4.4777 },  // Rotterdam Liman / Hub
+  LHR: { lat: 51.47, lon: -0.4543 },   // Londra Heathrow
+  JFK: { lat: 40.6413, lon: -73.7781 },// New York JFK
+  NRT: { lat: 35.772, lon: 140.3929 }, // Tokyo Narita
+  AMS: { lat: 52.3105, lon: 4.7683 }   // Amsterdam Schiphol
+};
+
+const DESTINATION_PROFILES = {
+  BER: { baseFee: 42, perKg: 5.8, ecoDays: [6, 8], stdDays: [3, 5], expDays: [1, 2] },
+  RTM: { baseFee: 45, perKg: 6.1, ecoDays: [7, 9], stdDays: [4, 5], expDays: [2, 3] },
+  AMS: { baseFee: 45, perKg: 6.2, ecoDays: [6, 8], stdDays: [3, 5], expDays: [1, 2] },
+  LHR: { baseFee: 48, perKg: 6.7, ecoDays: [7, 9], stdDays: [4, 6], expDays: [2, 3] },
+  JFK: { baseFee: 78, perKg: 10.4, ecoDays: [10, 14], stdDays: [5, 7], expDays: [2, 3] },
+  NRT: { baseFee: 84, perKg: 11.2, ecoDays: [11, 15], stdDays: [6, 8], expDays: [3, 4] }
 };
 
 function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-function calculateShippingPrice(request) {
-  const countryCode = String(request.destination_country || 'DE').trim().toUpperCase();
-  const weightKg = Math.max(0.1, Number(request.weight_kg) || 0.1);
-  const lengthCm = Math.max(1, Number(request.length_cm) || 1);
-  const widthCm = Math.max(1, Number(request.width_cm) || 1);
-  const heightCm = Math.max(1, Number(request.height_cm) || 1);
-  const shippingType = String(request.shipping_type || 'standard').trim().toLowerCase();
+function haversineKm(a, b) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b.lat - a.lat);
+  const dLon = toRad(b.lon - a.lon);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLon * sinLon;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
 
-  const route = ROUTE_DISTANCES_KM[countryCode] || {
-    city: request.destination_city || 'Uluslararası',
-    distanceKm: 4500,
-    zone: 'GLOBAL_STANDARD',
-    perKgUsd: 9.5,
-    baseFeeUsd: 28,
-    stdDays: 8,
-    expDays: 3
+function calculateShippingQuotes(request) {
+  const originHub = String(request.origin_hub || 'IST').trim().toUpperCase();
+  const destHub = String(request.destination_hub || 'BER').trim().toUpperCase();
+  const pieceCount = Math.max(1, parseInt(request.piece_count, 10) || 1);
+  const weightKg = Math.max(0.5, Number(request.weight_kg) || 1);
+  const lengthCm = Math.max(1, Number(request.length_cm) || 10);
+  const widthCm = Math.max(1, Number(request.width_cm) || 10);
+  const heightCm = Math.max(1, Number(request.height_cm) || 10);
+  const declaredValueUsd = Math.max(0, Number(request.declared_value_usd) || 0);
+
+  const originCoord = HUB_COORDS[originHub] || HUB_COORDS.IST;
+  const destCoord = HUB_COORDS[destHub] || HUB_COORDS.BER;
+  const distanceKm = haversineKm(originCoord, destCoord);
+
+  const profile = DESTINATION_PROFILES[destHub] || {
+    baseFee: 60,
+    perKg: 8.5,
+    ecoDays: [8, 12],
+    stdDays: [4, 6],
+    expDays: [2, 3]
   };
 
-  // Uluslararası hava kargo desi (hacimsel ağırlık) formülü: (En * Boy * Yükseklik) / 5000
-  const volumetricWeightDesi = round2((lengthCm * widthCm * heightCm) / 5000);
-  const chargeableWeightKg = round2(Math.max(weightKg, volumetricWeightDesi));
+  // Koli başına hacimsel ağırlık (En*Boy*Yükseklik / 5000) * koli adedi
+  const volumetricWeightDesi = round2(((lengthCm * widthCm * heightCm) / 5000) * pieceCount);
+  const actualWeightKg = round2(weightKg);
+  const chargeableWeightKg = round2(Math.max(actualWeightKg, volumetricWeightDesi));
 
-  const isExpress = shippingType === 'express';
-  const speedMultiplier = isExpress ? 1.55 : 1.0;
+  // Sigorta: beyan değerinin %0.65'i (minimum $12)
+  const baseInsurance = round2(Math.max(12, declaredValueUsd * 0.0065));
 
-  const basePriceUsd = round2((route.baseFeeUsd + chargeableWeightKg * route.perKgUsd) * speedMultiplier);
-  const fuelSurchargeUsd = round2(basePriceUsd * 0.14);
-  const totalShippingUsd = round2(basePriceUsd + fuelSurchargeUsd);
-  const estimatedDays = isExpress ? route.expDays : route.stdDays;
-  const rateTier = `${route.zone}_${isExpress ? 'EXPRESS' : 'STANDARD'}`;
+  const tiers = [
+    {
+      tier_code: 'economy',
+      service_name: 'Economy',
+      carrier_code: 'VK-ECO',
+      multiplier: 0.78,
+      fuelRate: 0.11,
+      insuranceMultiplier: 0.9,
+      days: profile.ecoDays,
+      recommended: false
+    },
+    {
+      tier_code: 'standard_air',
+      service_name: 'Standard Air',
+      carrier_code: 'VK-AIR',
+      multiplier: 1.0,
+      fuelRate: 0.14,
+      insuranceMultiplier: 1.0,
+      days: profile.stdDays,
+      recommended: true
+    },
+    {
+      tier_code: 'express_priority',
+      service_name: 'Express Priority',
+      carrier_code: 'VK-EXP',
+      multiplier: 1.48,
+      fuelRate: 0.16,
+      insuranceMultiplier: 1.15,
+      days: profile.expDays,
+      recommended: false
+    }
+  ];
+
+  const options = tiers.map((tier) => {
+    const baseFreight = round2((profile.baseFee + chargeableWeightKg * profile.perKg) * tier.multiplier);
+    const fuelSurcharge = round2(baseFreight * tier.fuelRate);
+    const insurance = round2(baseInsurance * tier.insuranceMultiplier);
+    const totalFreight = round2(baseFreight + fuelSurcharge + insurance);
+
+    return {
+      tier_code: tier.tier_code,
+      service_name: tier.service_name,
+      carrier_code: tier.carrier_code,
+      base_freight_usd: baseFreight,
+      fuel_surcharge_usd: fuelSurcharge,
+      insurance_usd: insurance,
+      total_freight_usd: totalFreight,
+      transit_window: `${tier.days[0]}-${tier.days[1]} iş günü`,
+      min_days: tier.days[0],
+      max_days: tier.days[1],
+      recommended: tier.recommended
+    };
+  });
 
   return {
+    origin_hub: originHub,
+    destination_hub: destHub,
+    distance_km: distanceKm,
+    actual_weight_kg: actualWeightKg,
     volumetric_weight_desi: volumetricWeightDesi,
     chargeable_weight_kg: chargeableWeightKg,
-    distance_km: route.distanceKm,
-    base_price_usd: basePriceUsd,
-    fuel_surcharge_usd: fuelSurchargeUsd,
-    total_shipping_usd: totalShippingUsd,
-    estimated_days: estimatedDays,
-    rate_tier: rateTier
+    options
   };
 }
 
 module.exports = {
-  calculateShippingPrice
+  calculateShippingQuotes
 };

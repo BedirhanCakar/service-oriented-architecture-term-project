@@ -1,12 +1,12 @@
 /**
  * Katman 3: Servis Katmanı (Service Layer)
- * Protobuf kontratına dayalı gRPC Desi & Rota Fiyatlandırma Sunucusu (Port 50051)
+ * Vektor Freight gRPC Çoklu Tarife Fiyatlandırma Sunucusu (Port 50051)
  */
 
 const path = require('path');
 const grpc = require('@grpc/grpc-js');
 const protoLoader = require('@grpc/proto-loader');
-const { calculateShippingPrice } = require('./logic/pricingEngine');
+const { calculateShippingQuotes } = require('./logic/pricingEngine');
 
 const PORT = Number(process.env.GRPC_PORT || 50051);
 const PROTO_PATH = path.resolve(__dirname, '../../contracts/pricing.proto');
@@ -19,16 +19,16 @@ const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
   oneofs: true
 });
 
-const pricingProto = grpc.loadPackageDefinition(packageDefinition).logisoa.pricing;
+const pricingProto = grpc.loadPackageDefinition(packageDefinition).vektor.pricing;
 
-function handleCalculateShippingPrice(call, callback) {
+function handleCalculateShippingQuotes(call, callback) {
   const startedAt = Date.now();
   try {
-    const result = calculateShippingPrice(call.request);
+    const result = calculateShippingQuotes(call.request);
     const elapsedMs = Date.now() - startedAt;
     console.log(
-      `[gRPC Pricing] CalculateShippingPrice ${call.request.origin_city} -> ${call.request.destination_country} ` +
-      `desi=${result.volumetric_weight_desi} chargeable=${result.chargeable_weight_kg}kg -> $${result.total_shipping_usd} [${elapsedMs}ms]`
+      `[gRPC Pricing] CalculateShippingQuotes ${result.origin_hub}->${result.destination_hub} ` +
+      `chargeable=${result.chargeable_weight_kg}kg options=${result.options.length} [${elapsedMs}ms]`
     );
     callback(null, result);
   } catch (err) {
@@ -43,7 +43,7 @@ function handleCalculateShippingPrice(call, callback) {
 function handleHealthCheck(_call, callback) {
   callback(null, {
     status: 'UP',
-    service: 'grpc-pricing-service',
+    service: 'vektor-grpc-pricing-service',
     timestamp: new Date().toISOString()
   });
 }
@@ -51,7 +51,7 @@ function handleHealthCheck(_call, callback) {
 function startServer() {
   const server = new grpc.Server();
   server.addService(pricingProto.PricingService.service, {
-    CalculateShippingPrice: handleCalculateShippingPrice,
+    CalculateShippingQuotes: handleCalculateShippingQuotes,
     HealthCheck: handleHealthCheck
   });
 
