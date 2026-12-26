@@ -1,135 +1,250 @@
 <template>
-  <div class="min-h-screen flex flex-col">
-    <!-- Üst Başlık -->
-    <header class="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur sticky top-0 z-20">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center font-bold text-white shadow-lg shadow-cyan-500/20">
-            LS
+  <div class="min-h-screen flex bg-[#F8FAFC] text-[#0F172A]">
+    <!-- Sol Dikey Menü (248px, sabit) -->
+    <aside class="no-print w-[248px] shrink-0 bg-white border-r border-[#E2E8F0] flex flex-col fixed inset-y-0 left-0 z-30">
+      <!-- Geometrik SVG Logo -->
+      <div class="h-[60px] px-5 border-b border-[#E2E8F0] flex items-center gap-3">
+        <svg class="w-8 h-8 shrink-0" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="32" height="32" rx="7" fill="#0F3D6E" />
+          <path d="M8 10L16 23L24 10" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M12.5 10L16 15.8L19.5 10" stroke="#93C5FD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <div class="leading-tight">
+          <div class="text-[15px] font-bold tracking-tight text-[#0F172A]">Vektor Freight</div>
+          <div class="text-[11px] font-medium text-[#64748B]">Enterprise Logistics</div>
+        </div>
+      </div>
+
+      <!-- Navigasyon Grupları -->
+      <nav class="flex-1 px-3 py-5 space-y-6 overflow-y-auto">
+        <div>
+          <div class="px-3 mb-2 text-[11px] font-semibold tracking-wider text-[#64748B] uppercase">
+            Operasyon
           </div>
-          <div>
-            <h1 class="text-lg font-bold tracking-tight text-white">LogiSOA</h1>
-            <p class="text-xs text-slate-400">6 Katmanlı Servis Odaklı Mimari (SOA) · Kargo, Gümrük & Kur Orkestrasyonu</p>
+          <div class="space-y-1">
+            <button
+              v-for="item in operationNav"
+              :key="item.id"
+              @click="activePage = item.id"
+              :class="[
+                'w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-[13px] font-medium transition-colors',
+                activePage === item.id
+                  ? 'bg-[#0F3D6E] text-white'
+                  : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+              ]"
+            >
+              <component :is="item.icon" class="w-4 h-4 shrink-0" :stroke-width="1.75" />
+              <span>{{ item.label }}</span>
+            </button>
           </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div>
+          <div class="px-3 mb-2 text-[11px] font-semibold tracking-wider text-[#64748B] uppercase">
+            Mimari &amp; Sistem
+          </div>
+          <div class="space-y-1">
+            <button
+              @click="activePage = 'soa-console'"
+              :class="[
+                'w-full flex items-center justify-between px-3 py-2 rounded-md text-[13px] font-medium transition-colors',
+                activePage === 'soa-console'
+                  ? 'bg-[#0F3D6E] text-white'
+                  : 'text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
+              ]"
+            >
+              <span class="flex items-center gap-2.5">
+                <Network class="w-4 h-4 shrink-0" :stroke-width="1.75" />
+                <span>SOA &amp; Entegrasyon Konsolu</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Alt Sistem Özeti -->
+      <div class="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC]/70">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-[#64748B] font-medium">Sistem Durumu</span>
           <span
-            v-if="health"
             :class="[
-              'px-3 py-1 rounded-full text-xs font-mono font-semibold border flex items-center gap-2',
-              health.status === 'UP'
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              'inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold',
+              systemStatus === 'UP' ? 'text-[#047857]' : 'text-[#B45309]'
             ]"
           >
-            <span class="w-2 h-2 rounded-full" :class="health.status === 'UP' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"></span>
-            Sistem: {{ health.status }}
+            <span
+              class="w-1.5 h-1.5 rounded-full"
+              :class="systemStatus === 'UP' ? 'bg-[#047857]' : 'bg-[#B45309]'"
+            ></span>
+            {{ systemStatus }}
           </span>
         </div>
+        <div class="mt-1 text-[11px] text-[#64748B] font-mono">
+          REST · SOAP · gRPC · SQLite
+        </div>
       </div>
+    </aside>
 
-      <!-- 3 Ana Sekme -->
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto pb-3">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          @click="activeTab = tab.id"
-          :class="[
-            'px-4 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition flex items-center gap-2',
-            activeTab === tab.id
-              ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-              : 'bg-slate-900/70 text-slate-400 border border-slate-800 hover:text-slate-200'
-          ]"
-        >
-          <span>{{ tab.icon }}</span>
-          <span>{{ tab.label }}</span>
-          <span
-            v-if="tab.id === 'inspector' && lastQuote"
-            class="w-2 h-2 rounded-full bg-cyan-400"
-          ></span>
-          <span
-            v-if="tab.id === 'history'"
-            class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300"
+    <!-- Ana Sağ Alan -->
+    <div class="flex-1 pl-[248px] flex flex-col min-w-0">
+      <!-- Üst Bar (60px, beyaz, alt çizgili) -->
+      <header class="no-print h-[60px] bg-white border-b border-[#E2E8F0] px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+          <h1 class="text-[16px] font-semibold text-[#0F172A] truncate">{{ currentPageTitle }}</h1>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <!-- Canlı Döviz Bandı (Frankfurter API) -->
+          <div
+            v-if="liveRates"
+            class="hidden xl:flex items-center gap-3 px-3 py-1.5 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-xs"
           >
-            {{ shipments.length }}
-          </span>
-        </button>
-      </div>
-    </header>
+            <span class="flex items-center gap-1 text-[#64748B]">
+              <DollarSign class="w-3.5 h-3.5" :stroke-width="1.75" />
+              <span>USD/TRY</span>
+              <strong class="font-mono tabular-nums text-[#0F172A]">{{ liveRates.rates.USD_TRY.toFixed(2) }}</strong>
+            </span>
+            <span class="w-px h-3.5 bg-[#E2E8F0]"></span>
+            <span class="flex items-center gap-1 text-[#64748B]">
+              <span>EUR/TRY</span>
+              <strong class="font-mono tabular-nums text-[#0F172A]">{{ liveRates.rates.EUR_TRY.toFixed(2) }}</strong>
+            </span>
+            <span
+              :class="[
+                'px-1.5 py-0.5 rounded text-[10px] font-mono uppercase font-medium',
+                liveRates.source === 'live'
+                  ? 'bg-[#ECFDF5] text-[#047857]'
+                  : 'bg-[#FFFBEB] text-[#B45309]'
+              ]"
+            >
+              {{ liveRates.source }}
+            </span>
+          </div>
 
-    <!-- Ana İçerik -->
-    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
-      <QuoteCalculator
-        v-show="activeTab === 'calculator'"
-        :quote="lastQuote"
-        @quote-created="handleQuoteCreated"
-        @open-inspector="activeTab = 'inspector'"
-      />
+          <!-- Hızlı Takip Kodu Arama -->
+          <form @submit.prevent="handleQuickSearch" class="relative hidden md:block">
+            <Search class="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" :stroke-width="1.75" />
+            <input
+              v-model="quickSearch"
+              type="text"
+              placeholder="Takip kodu ara (VK-2026-...)"
+              class="w-56 pl-8 pr-3 py-1.5 text-xs bg-[#F8FAFC] border border-[#E2E8F0] rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:bg-white focus:border-[#0F3D6E]"
+            />
+          </form>
 
-      <LiveInspector
-        v-show="activeTab === 'inspector'"
-        :inspector="lastQuote?.inspector || null"
-      />
+          <!-- Kurumsal Hesap Profili -->
+          <div class="flex items-center gap-2.5 pl-3 border-l border-[#E2E8F0]">
+            <div class="w-8 h-8 rounded-md bg-[#0F3D6E]/10 text-[#0F3D6E] flex items-center justify-center text-xs font-semibold">
+              EE
+            </div>
+            <div class="hidden sm:block leading-tight">
+              <div class="text-xs font-semibold text-[#0F172A]">Ege Export A.Ş.</div>
+              <div class="text-[11px] text-[#64748B]">Kurumsal İhracat</div>
+            </div>
+          </div>
+        </div>
+      </header>
 
-      <HistoryAndHealth
-        v-show="activeTab === 'history'"
-        :health="health"
-        :shipments="shipments"
-        @refresh-all="loadInitialData"
-        @delete-shipment="handleDeleteShipment"
-      />
-    </main>
+      <!-- Sayfa İçeriği -->
+      <main class="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+        <DashboardView
+          v-if="activePage === 'dashboard'"
+          @navigate="activePage = $event"
+          @inspect-shipment="openShipmentFromSearch"
+        />
 
-    <footer class="border-t border-slate-800/70 py-4 text-center text-xs text-slate-500">
-      LogiSOA — Servis Odaklı Mimari (SOA) Dönem Projesi · REST (:3000) · SOAP/WSDL (:4001) · gRPC/Protobuf (:50051) · Vue 3 (:5173)
-    </footer>
+        <QuoteBuilderView
+          v-else-if="activePage === 'quote-builder'"
+          @shipment-created="handleShipmentCreated"
+          @open-console="activePage = 'soa-console'"
+        />
+
+        <ShipmentsView
+          v-else-if="activePage === 'shipments'"
+          :initial-search="shipmentSearchFilter"
+          @clear-initial-search="shipmentSearchFilter = ''"
+        />
+
+        <CustomsLookupView
+          v-else-if="activePage === 'customs-lookup'"
+          @open-console="activePage = 'soa-console'"
+        />
+
+        <SoaConsoleView
+          v-else-if="activePage === 'soa-console'"
+        />
+      </main>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue';
-import QuoteCalculator from './components/QuoteCalculator.vue';
-import LiveInspector from './components/LiveInspector.vue';
-import HistoryAndHealth from './components/HistoryAndHealth.vue';
-import { deleteShipment, fetchHealth, fetchShipments } from './api/client';
+import { computed, onMounted, ref } from 'vue';
+import {
+  LayoutDashboard,
+  FilePlus2,
+  PackageSearch,
+  Scale,
+  Network,
+  Search,
+  DollarSign
+} from 'lucide-vue-next';
+import { fetchHealth, fetchLiveRates } from './api/client';
+import DashboardView from './views/DashboardView.vue';
+import QuoteBuilderView from './views/QuoteBuilderView.vue';
+import ShipmentsView from './views/ShipmentsView.vue';
+import CustomsLookupView from './views/CustomsLookupView.vue';
+import SoaConsoleView from './views/SoaConsoleView.vue';
 
-const activeTab = ref('calculator');
-const lastQuote = ref(null);
-const health = ref(null);
-const shipments = ref([]);
+const activePage = ref('dashboard');
+const liveRates = ref(null);
+const systemStatus = ref('UP');
+const quickSearch = ref('');
+const shipmentSearchFilter = ref('');
 
-const tabs = [
-  { id: 'calculator', icon: '🧮', label: 'Kargo & Gümrük Hesaplama' },
-  { id: 'inspector', icon: '📡', label: 'Canlı SOA Protokol İzleyici' },
-  { id: 'history', icon: '🗄️', label: 'Geçmiş Gönderiler & Sistem Sağlığı' }
+const operationNav = [
+  { id: 'dashboard', label: 'Genel Bakış', icon: LayoutDashboard },
+  { id: 'quote-builder', label: 'Teklif & Gönderi Oluştur', icon: FilePlus2 },
+  { id: 'shipments', label: 'Gönderiler & Takip', icon: PackageSearch },
+  { id: 'customs-lookup', label: 'Gümrük Tarife Sorgula', icon: Scale }
 ];
 
-async function loadInitialData() {
-  try {
-    const [healthRes, shipmentsRes] = await Promise.all([fetchHealth(), fetchShipments()]);
-    health.value = healthRes;
-    shipments.value = shipmentsRes.data || [];
-  } catch (err) {
-    console.error('Başlangıç verileri yüklenemedi:', err);
-  }
+const pageTitles = {
+  dashboard: 'Operasyon Genel Bakış',
+  'quote-builder': 'Navlun Teklifi & Gönderi Oluştur',
+  shipments: 'Gönderiler & Sevkiyat Takibi',
+  'customs-lookup': 'Gümrük Tarife & GTİP Sorgulama',
+  'soa-console': 'SOA & Entegrasyon Konsolu'
+};
+
+const currentPageTitle = computed(() => pageTitles[activePage.value] || 'Vektor Freight');
+
+function handleQuickSearch() {
+  if (!quickSearch.value.trim()) return;
+  shipmentSearchFilter.value = quickSearch.value.trim();
+  activePage.value = 'shipments';
 }
 
-function handleQuoteCreated(quoteData) {
-  lastQuote.value = quoteData;
-  loadInitialData();
+function openShipmentFromSearch(trackingCode) {
+  shipmentSearchFilter.value = trackingCode;
+  activePage.value = 'shipments';
 }
 
-async function handleDeleteShipment(id) {
+function handleShipmentCreated() {
+  // Teklif onaylandıktan sonra gerekirse canlı veriler güncellenebilir
+}
+
+async function loadHeaderData() {
   try {
-    await deleteShipment(id);
-    shipments.value = shipments.value.filter((item) => item.id !== id);
-  } catch (err) {
-    console.error('Gönderi silinemedi:', err);
+    const [ratesRes, healthRes] = await Promise.all([fetchLiveRates(), fetchHealth()]);
+    liveRates.value = ratesRes.data;
+    systemStatus.value = healthRes.status || 'UP';
+  } catch {
+    systemStatus.value = 'DEGRADED';
   }
 }
 
 onMounted(() => {
-  loadInitialData();
+  loadHeaderData();
 });
 </script>
