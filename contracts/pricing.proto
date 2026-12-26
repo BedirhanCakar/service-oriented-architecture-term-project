@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package logisoa.pricing;
+
+// LogiSOA Desi, Mesafe ve Rota Fiyatlandirma gRPC Servisi (Katman 3)
+service PricingService {
+  rpc CalculateShippingPrice (PriceRequest) returns (PriceResponse);
+  rpc HealthCheck (HealthRequest) returns (HealthResponse);
+}
+
+message PriceRequest {
+  string origin_city = 1;
+  string destination_country = 2;
+  string destination_city = 3;
+  double weight_kg = 4;
+  double length_cm = 5;
+  double width_cm = 6;
+  double height_cm = 7;
+  string shipping_type = 8; // "standard" veya "express"
+}
+
+message PriceResponse {
+  double volumetric_weight_desi = 1;
+  double chargeable_weight_kg = 2;
+  double distance_km = 3;
+  double base_price_usd = 4;
+  double fuel_surcharge_usd = 5;
+  double total_shipping_usd = 6;
+  int32 estimated_days = 7;
+  string rate_tier = 8;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string service = 2;
+  string timestamp = 3;
+}
